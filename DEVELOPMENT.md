@@ -1,6 +1,8 @@
 # Development Guide — slider-block
 
 This guide covers the **2.x line** (Kirby 5, Vue 2 Panel), which lives on the `2.x` branch.
+**To cut a 2.0.x release, use [`maintenance/`](maintenance/README.md)**: `maintenance/release.sh`
+runs the checklist below and refuses to tag anything that would ship broken.
 
 ## Branches
 
@@ -345,6 +347,9 @@ template that hardcoded the old path rather than resolving it through `$plugin->
 ---
 
 ## Release checklist
+
+`maintenance/release.sh prepare|pr|publish` does all of this. The list is here so you know
+what the script checks, and for doing a step by hand.
 
 1. Update the version in all four places it is written: `'version' => 'x.y.z'` in
    `index.php`, `"version"` in `package.json` and `package-lock.json` (twice — the root
