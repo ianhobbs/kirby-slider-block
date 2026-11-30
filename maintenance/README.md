@@ -4,14 +4,16 @@
 released as `v2.0.x`. New features, Kirby 6 and Vue 3 work go on `main` (the 3.x line).
 This follows the same model as Cloudflare Tools (`1.x` = Kirby 5, `main` = Kirby 6).
 
-This folder holds the release script and the rules it enforces. It lives on `2.x` only, and
-`.gitattributes` keeps it out of the package Composer installs.
+**For a release, work through [CHECKLIST.md](CHECKLIST.md).** This README explains the
+rules behind it, and `release.sh` is an optional helper that runs the same steps and checks.
+`main` has its own copy of this folder for the 3.x line. `.gitattributes` keeps it out of the
+package Composer installs.
 
 ## The rules
 
-1. **One way in.** Every change reaches `2.x` through a PR based on it (`--base 2.x`), and CI
-   (Kirby 5 · PHP 8.3 and 8.5) must pass first. Don't commit to `2.x` directly: v2.0.2 shipped
-   broken that way.
+1. **Let CI run before you tag.** Make release changes on a branch and merge them with a PR, so
+   the tests (Kirby 5 · PHP 8.3 and 8.5) run first. Nothing enforces this; the checklist does.
+   v2.0.2 shipped broken because it was committed straight to `2.x` and tagged before CI ran.
 2. **Never merge `main` into `2.x`, or `2.x` into `main`.** One Panel bundle can't serve Vue 2
    and Vue 3. A fix both lines need goes in twice, by `git cherry-pick -x`.
 3. **Tag only after the PR is merged**, on the merged commit on `origin/2.x`. A squash merge
