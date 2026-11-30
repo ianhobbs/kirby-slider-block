@@ -346,8 +346,8 @@ template that hardcoded the old path rather than resolving it through `$plugin->
 
 ## Release checklist
 
-`maintenance/release.sh prepare|pr|publish` does all of this. The list is here so you know
-what the script checks, and for doing a step by hand.
+This is the short form. The tick-box procedure with every command is
+[`maintenance/CHECKLIST.md`](maintenance/CHECKLIST.md).
 
 1. Update the version in all four places it is written: `'version' => 'x.y.z'` in
    `index.php`, `"version"` in `package.json` and `package-lock.json` (twice — the root

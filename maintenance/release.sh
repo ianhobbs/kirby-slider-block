@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 #
-# release.sh — cut a 2.0.x maintenance release of slider-block (Kirby 5 line).
+# release.sh — cut a release of slider-block from this branch's line.
 #
-# The 2.x branch takes bug and security fixes only. Every release goes:
+# The line (branch, major version, Kirby major) is set in maintenance/line.sh, which is the
+# only file that differs between main (3.x, Kirby 6) and 2.x (Kirby 5). Keep this script
+# identical on both, so a fix to it can be cherry-picked across. Every release goes:
 #
-#   prepare  → branch release/X.Y.Z from origin/2.x, bump the version in all four places,
+#   prepare  → branch release/X.Y.Z from origin/<branch>, bump the version in all four places,
 #              sync the bundled Swiper version, rebuild both bundles, run the suite, commit
-#   pr       → push the branch, open a PR into 2.x, wait for CI
+#   pr       → push the branch, open a PR into <branch>, wait for CI
 #   (merge the PR on GitHub, squash)
-#   publish  → tag the merged commit on origin/2.x, push the tag, create the GitHub Release
+#   publish  → tag the merged commit on origin/<branch>, push the tag, create the GitHub Release
 #   verify   → re-check a published tag: version, contents, CI, Packagist
 #
-# Usage (from the 2.x worktree root, e.g. ../2026-sliderPlugin-2x):
+# Usage (from the checkout root; for 2.x that's the ../2026-sliderPlugin-2x worktree):
 #
 #   maintenance/release.sh status
 #   maintenance/release.sh prepare 2.0.4 "fix caption overflow"
@@ -25,9 +27,9 @@
 
 set -euo pipefail
 
-BRANCH=2.x                 # the maintenance line this script releases from
-KIRBY_MAJOR=5              # the Kirby major 2.x supports
-KIRBY_LABEL="Kirby 5"      # goes in release titles
+# shellcheck source=line.sh
+. "$(cd "$(dirname "$0")" && pwd)/line.sh"   # BRANCH, MAJOR, KIRBY_MAJOR, KIRBYUP_MAJOR, VUE_MAJOR
+KIRBY_LABEL="Kirby $KIRBY_MAJOR"   # goes in release titles
 TEST_WORKFLOW_JOBS="Kirby" # CI check-run names start with this
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -54,9 +56,9 @@ cd "$root"
 
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null) || die "gh is not logged in (gh auth login)"
 
-# 2.0.4 → valid only if it is X.Y.Z with major 2
+# X.Y.Z with X = this line's major
 check_version_format() {
-  echo "$1" | grep -Eq '^2\.[0-9]+\.[0-9]+$' || die "version must look like 2.0.N (got '$1'); 2.x releases are 2.y.z only"
+  echo "$1" | grep -Eq "^$MAJOR\.[0-9]+\.[0-9]+\$" || die "version must look like $MAJOR.y.z (got '$1'); $BRANCH releases $MAJOR.x only"
 }
 
 # version_gt A B → true if A > B (numeric, three parts)
@@ -124,27 +126,29 @@ cmd_status() {
   git fetch -q origin --tags --prune
   local head latest
   head=$(git rev-parse --short "origin/$BRANCH")
-  latest=$(git tag -l 'v2.*' --sort=-v:refname | head -1)
+  latest=$(git tag -l "v$MAJOR.*" --sort=-v:refname | head -1)
   step "slider-block $BRANCH"
   echo "  origin/$BRANCH head : $head  $(git log -1 --format=%s "origin/$BRANCH")"
   echo "  version at head    : $(show "origin/$BRANCH" index.php | sed -nE "s/.*'version' => '([^']+)'.*/\1/p")"
-  echo "  latest 2.x tag     : $latest"
-  echo "  unreleased commits : $(git rev-list --count "$latest..origin/$BRANCH")"
+  echo "  latest v$MAJOR tag      : ${latest:-none}"
+  local range="$latest..origin/$BRANCH"
+  [ -n "$latest" ] || range="origin/$BRANCH~10..origin/$BRANCH"   # no tag on this line yet
+  echo "  unreleased commits : $([ -n "$latest" ] && git rev-list --count "$range" || echo "all (no v$MAJOR tag yet)")"
   echo "  CI on head         : $(ci_conclusions "$(git rev-parse "origin/$BRANCH")")"
   echo "  this checkout      : $(git branch --show-current), version $(current_version)"
   echo "  Swiper             : bundled $(bundled_swiper) · package.json $(declared_swiper) · node_modules $(installed_swiper)"
   echo "  dev/ Kirby         : $(dev_kirby)"
   step "Open PRs into $BRANCH"
   gh pr list --base "$BRANCH" --json number,title,author -q '.[] | "  #\(.number) \(.title) [\(.author.login)]"'
-  step "Commits on $BRANCH since $latest"
-  git log --oneline "$latest..origin/$BRANCH" | sed 's/^/  /'
+  step "Commits on $BRANCH since ${latest:-the start (last 10)}"
+  git log --oneline "$range" | sed 's/^/  /'
 }
 
 # ── prepare ──────────────────────────────────────────────────────────────────
 
 cmd_prepare() {
   local new=${1:-} summary=${2:-}
-  [ -n "$new" ] && [ -n "$summary" ] || die 'usage: release.sh prepare 2.0.N "one-line summary"'
+  [ -n "$new" ] && [ -n "$summary" ] || die "usage: release.sh prepare $MAJOR.y.z \"one-line summary\""
   check_version_format "$new"
   require_tools
   require_clean_tree
@@ -163,8 +167,8 @@ cmd_prepare() {
   if git show-ref -q --verify "refs/heads/release/$new"; then
     die "branch release/$new already exists locally; delete it or finish it"
   fi
-  # Run prepare from a fix branch that already sits on origin/2.x and its commits ride along.
-  # From anywhere else (2.x itself, main, a stale branch) the release starts at origin/2.x.
+  # Run prepare from a fix branch that already sits on origin/<branch> and its commits ride along.
+  # From anywhere else (the line's branch itself, another line, a stale branch) it starts there.
   local from; from=$(git branch --show-current)
   if [ -n "$from" ] && [ "$from" != "$BRANCH" ] && git merge-base --is-ancestor "origin/$BRANCH" HEAD 2>/dev/null \
      && [ "$(git rev-list --count "origin/$BRANCH..HEAD")" -gt 0 ]; then
@@ -178,7 +182,7 @@ cmd_prepare() {
 
   step "Install the locked toolchain"
   npm ci --no-audit --no-fund --loglevel=error >/dev/null
-  case "$(pkg_version kirbyup)" in 3.*) ;; *) die "kirbyup $(pkg_version kirbyup) installed; 2.x needs kirbyup 3 (Vue 2)" ;; esac
+  case "$(pkg_version kirbyup)" in "$KIRBYUP_MAJOR".*) ;; *) die "kirbyup $(pkg_version kirbyup) installed; $BRANCH needs kirbyup $KIRBYUP_MAJOR (Vue $VUE_MAJOR)" ;; esac
   ok "npm ci (kirbyup $(pkg_version kirbyup), Swiper $(installed_swiper))"
 
   step "Bump version $head_version → $new"
@@ -227,7 +231,7 @@ cmd_prepare() {
 
 cmd_pr() {
   local new=${1:-}
-  [ -n "$new" ] || die "usage: release.sh pr 2.0.N"
+  [ -n "$new" ] || die "usage: release.sh pr $MAJOR.y.z"
   check_version_format "$new"
   require_clean_tree
   [ "$(git branch --show-current)" = "release/$new" ] || die "switch to release/$new first"
@@ -269,7 +273,7 @@ EOF
 
 cmd_publish() {
   local new=${1:-} summary=${2:-}
-  [ -n "$new" ] && [ -n "$summary" ] || die 'usage: release.sh publish 2.0.N "one-line summary"'
+  [ -n "$new" ] && [ -n "$summary" ] || die "usage: release.sh publish $MAJOR.y.z \"one-line summary\""
   check_version_format "$new"
 
   step "Find the merged commit"
@@ -300,7 +304,7 @@ cmd_publish() {
       --title "v$new ($KIRBY_LABEL)" \
       --notes "$summary
 
-Bundles Swiper $(show "$sha" package.json | sed -nE 's/.*"swiper": "([0-9.]+)".*/\1/p'). For $KIRBY_LABEL. Install with \`composer require ianhobbs/slider-block:^2.0\`."
+Bundles Swiper $(show "$sha" package.json | sed -nE 's/.*"swiper": "([0-9.]+)".*/\1/p'). For $KIRBY_LABEL. Install with \`composer require ianhobbs/slider-block:^$MAJOR.0\`."
   [ "${DRY_RUN:-0}" = "1" ] && return
   ok "released v$new"
 
@@ -316,7 +320,7 @@ Bundles Swiper $(show "$sha" package.json | sed -nE 's/.*"swiper": "([0-9.]+)".*
 
 cmd_verify() {
   local new=${1:-}
-  [ -n "$new" ] || die "usage: release.sh verify 2.0.N"
+  [ -n "$new" ] || die "usage: release.sh verify $MAJOR.y.z"
   git fetch -q origin --tags --force
   local t="v$new" sha bad=0
   git rev-parse -q --verify "refs/tags/$t" >/dev/null || die "no tag $t"
@@ -345,14 +349,14 @@ cmd_verify() {
   done
   [ -n "$found" ] && ok "Packagist lists $t" || { red "  Packagist does not list $t yet (check https://packagist.org/packages/ianhobbs/slider-block)"; bad=1; }
 
-  [ "$bad" = 0 ] && green "✓ $t is good" || die "$t has problems. Never move a published tag; fix forward with the next 2.0.x and run: release.sh supersede $new <next>"
+  [ "$bad" = 0 ] && green "✓ $t is good" || die "$t has problems. Never move a published tag; fix forward with the next $MAJOR.y.z and run: release.sh supersede $new <next>"
 }
 
 # ── supersede ────────────────────────────────────────────────────────────────
 
 cmd_supersede() {
   local bad=${1:-} good=${2:-}
-  [ -n "$bad" ] && [ -n "$good" ] || die "usage: release.sh supersede <bad 2.0.N> <replacement 2.0.M>"
+  [ -n "$bad" ] && [ -n "$good" ] || die "usage: release.sh supersede <bad $MAJOR.y.z> <replacement $MAJOR.y.z>"
   gh release view "v$good" >/dev/null 2>&1 || die "v$good is not released yet; publish it first"
   step "Mark v$bad as superseded by v$good"
   run gh release edit "v$bad" --latest=false \
@@ -370,5 +374,5 @@ case "${1:-}" in
   publish)   shift; cmd_publish "$@" ;;
   verify)    shift; cmd_verify "$@" ;;
   supersede) shift; cmd_supersede "$@" ;;
-  *) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
