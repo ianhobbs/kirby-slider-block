@@ -42,6 +42,10 @@ The script also needs `gh` (logged in), `node`, `php`, `composer`, `perl` and `c
 
 ## Releasing 2.0.x with the script
 
+`release.sh` is the same file on both branches. `line.sh` is the only file here that differs
+(`BRANCH=2.x`, `MAJOR=2`, Kirby 5, kirbyup 3). Fix the script on one branch and cherry-pick the
+fix to the other, but leave `line.sh` alone.
+
 From the 2.x worktree root. Each step stops with a clear error if anything is off.
 
 ```bash
